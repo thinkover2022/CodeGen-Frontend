@@ -13,6 +13,7 @@ class PdfState {
   final String? currentFileName;
   final TableOfContentsResponse? tableOfContentsResponse;
   final int? currentPageNumber;
+  final ContentsEntry? selectedEntry;
 
   const PdfState({
     this.isLoading = false,
@@ -21,10 +22,13 @@ class PdfState {
     this.currentFileName,
     this.tableOfContentsResponse,
     this.currentPageNumber,
+    this.selectedEntry,
   });
 
   List<ContentsEntry> get contents => tableOfContentsResponse?.entries ?? [];
-  bool get hasContents => tableOfContentsResponse != null && tableOfContentsResponse!.entries.isNotEmpty;
+  bool get hasContents =>
+      tableOfContentsResponse != null &&
+      tableOfContentsResponse!.entries.isNotEmpty;
 
   PdfState copyWith({
     bool? isLoading,
@@ -33,6 +37,7 @@ class PdfState {
     String? currentFileName,
     TableOfContentsResponse? tableOfContentsResponse,
     int? currentPageNumber,
+    ContentsEntry? selectedEntry,
     bool clearError = false,
   }) {
     return PdfState(
@@ -40,8 +45,10 @@ class PdfState {
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       currentFileId: currentFileId ?? this.currentFileId,
       currentFileName: currentFileName ?? this.currentFileName,
-      tableOfContentsResponse: tableOfContentsResponse ?? this.tableOfContentsResponse,
+      tableOfContentsResponse:
+          tableOfContentsResponse ?? this.tableOfContentsResponse,
       currentPageNumber: currentPageNumber ?? this.currentPageNumber,
+      selectedEntry: selectedEntry ?? this.selectedEntry,
     );
   }
 }
@@ -60,16 +67,17 @@ class PdfNotifier extends StateNotifier<PdfState> {
   // PDF 파일 업로드
   Future<bool> uploadPdf(File file) async {
     state = state.copyWith(isLoading: true, clearError: true);
-    
+
     try {
       final response = await _apiService.uploadPdf(file);
-      
+
       if (response.success) {
         state = state.copyWith(
           isLoading: false,
           tableOfContentsResponse: response,
           currentFileName: file.path.split('/').last,
           currentFileId: response.fileId,
+          selectedEntry: null,
         );
         return true;
       } else {
@@ -88,20 +96,19 @@ class PdfNotifier extends StateNotifier<PdfState> {
     }
   }
 
-
   // 데이터 초기화
   void clearData() {
     state = const PdfState();
   }
 
+  void setSelectedEntry(ContentsEntry? entry) {
+    state = state.copyWith(selectedEntry: entry);
+  }
 
   // 에러 초기화
   void clearError() {
     state = state.copyWith(clearError: true);
   }
-
-
-
 
   // 파일 정리
   Future<void> cleanup() async {
@@ -123,7 +130,6 @@ final isLoadingProvider = Provider<bool>((ref) {
   return ref.watch(pdfProvider).isLoading;
 });
 
-
 final errorMessageProvider = Provider<String?>((ref) {
   return ref.watch(pdfProvider).errorMessage;
 });
@@ -140,8 +146,9 @@ final hasContentsProvider = Provider<bool>((ref) {
   return ref.watch(pdfProvider).hasContents;
 });
 
-
-
+final selectedEntryProvider = Provider<ContentsEntry?>((ref) {
+  return ref.watch(pdfProvider).selectedEntry;
+});
 
 final fileIdProvider = Provider<String?>((ref) {
   return ref.watch(pdfProvider).currentFileId;

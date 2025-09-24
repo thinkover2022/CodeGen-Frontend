@@ -62,6 +62,14 @@ class _PageContentViewState extends ConsumerState<PageContentView> {
     _loadPageAnalysis();
   }
 
+  @override
+  void didUpdateWidget(PageContentView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.pageNumber != widget.pageNumber) {
+      _loadPageAnalysis();
+    }
+  }
+
   Future<void> _loadPageAnalysis() async {
     final fileId = ref.read(fileIdProvider);
     if (fileId == null) {
@@ -74,6 +82,7 @@ class _PageContentViewState extends ConsumerState<PageContentView> {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
+      _analysisResponse = null;
     });
 
     try {

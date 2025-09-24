@@ -36,7 +36,7 @@ class UploadSection extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 16),
-            
+
             // 현재 파일 정보
             if (currentFileName != null) ...[
               Container(
@@ -81,7 +81,7 @@ class UploadSection extends ConsumerWidget {
               ),
               const SizedBox(height: 12),
             ],
-            
+
             // 업로드 버튼
             ElevatedButton.icon(
               onPressed: isLoading ? null : () => _pickAndUploadFile(ref),
@@ -105,9 +105,9 @@ class UploadSection extends ConsumerWidget {
                 foregroundColor: Colors.white,
               ),
             ),
-            
+
             const SizedBox(height: 8),
-            
+
             Text(
               'STM32 데이터시트 PDF 파일을 선택하세요',
               style: TextStyle(
@@ -133,7 +133,11 @@ class UploadSection extends ConsumerWidget {
 
       if (result != null && result.files.single.path != null) {
         final file = File(result.files.single.path!);
-        await ref.read(pdfProvider.notifier).uploadPdf(file);
+        final notifier = ref.read(pdfProvider.notifier);
+        final success = await notifier.uploadPdf(file);
+        if (success) {
+          notifier.setSelectedEntry(null);
+        }
       }
     } catch (e) {
       // 에러는 provider에서 처리됨

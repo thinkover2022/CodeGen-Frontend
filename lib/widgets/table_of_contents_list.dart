@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/contents_entry.dart';
 import '../providers/pdf_provider.dart';
-import 'page_overlay.dart';
 
 class TableOfContentsList extends ConsumerStatefulWidget {
   const TableOfContentsList({super.key});
@@ -18,6 +17,7 @@ class _TableOfContentsListState extends ConsumerState<TableOfContentsList> {
   Widget build(BuildContext context) {
     final entries = ref.watch(contentsProvider);
     final hasContents = ref.watch(hasContentsProvider);
+    final selectedEntry = ref.watch(selectedEntryProvider);
 
     if (!hasContents) {
       return Center(
@@ -69,8 +69,9 @@ class _TableOfContentsListState extends ConsumerState<TableOfContentsList> {
           ),
           Expanded(
             child: ListView(
-              children:
-                  tree.map((node) => _buildNode(context, node, 0)).toList(),
+              children: tree
+                  .map((node) => _buildNode(context, node, 0, selectedEntry))
+                  .toList(),
             ),
           ),
         ],
@@ -117,7 +118,12 @@ class _TableOfContentsListState extends ConsumerState<TableOfContentsList> {
     return roots;
   }
 
-  Widget _buildNode(BuildContext context, _TocNode node, int depth) {
+  Widget _buildNode(
+    BuildContext context,
+    _TocNode node,
+    int depth,
+    ContentsEntry? selectedEntry,
+  ) {
     final entry = node.entry;
     final hasChildren = node.children.isNotEmpty;
     final titleText =
@@ -126,47 +132,62 @@ class _TableOfContentsListState extends ConsumerState<TableOfContentsList> {
             : entry.title;
     final pageLabel = 'p.${entry.pageNumber}';
     final indent = depth * 16.0;
+    final bool isSelected =
+        selectedEntry != null && selectedEntry.pageNumber == entry.pageNumber;
 
     if (hasChildren) {
       return Theme(
         data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-        child: ExpansionTile(
-          tilePadding: EdgeInsets.only(left: indent + 12, right: 12),
-          childrenPadding: EdgeInsets.zero,
-          title: _NodeTitle(
-            title: titleText,
-            pageLabel: pageLabel,
-            onPageTap: () => _openPageContent(context, entry),
-            depth: depth,
+        child: Container(
+          decoration: BoxDecoration(
+            color: isSelected ? Colors.blue.shade50 : null,
           ),
-          children: node.children
-              .map((child) => _buildNode(context, child, depth + 1))
-              .toList(),
+          child: ExpansionTile(
+            tilePadding: EdgeInsets.only(left: indent + 12, right: 12),
+            childrenPadding: EdgeInsets.zero,
+            collapsedBackgroundColor:
+                isSelected ? Colors.blue.shade50 : Colors.transparent,
+            backgroundColor:
+                isSelected ? Colors.blue.shade50 : Colors.transparent,
+            title: _NodeTitle(
+              title: titleText,
+              pageLabel: pageLabel,
+              onPageTap: () => _openPageContent(entry),
+              depth: depth,
+              isSelected: isSelected,
+            ),
+            children: node.children
+                .map((child) =>
+                    _buildNode(context, child, depth + 1, selectedEntry))
+                .toList(),
+          ),
         ),
       );
     }
 
     return ListTile(
       contentPadding: EdgeInsets.only(left: indent + 12, right: 12),
+      selected: isSelected,
+      selectedTileColor: Colors.blue.shade50,
       title: Text(
         titleText,
         style: TextStyle(
           fontSize: depth == 0 ? 15 : 14,
           fontWeight: depth == 0 ? FontWeight.w600 : FontWeight.w500,
-          color: Colors.black87,
+          color: isSelected ? Colors.blue.shade700 : Colors.black87,
         ),
       ),
       trailing: _PageChip(
         pageLabel: pageLabel,
-        onTap: () => _openPageContent(context, entry),
+        onTap: () => _openPageContent(entry),
         dense: true,
       ),
-      onTap: () => _openPageContent(context, entry),
+      onTap: () => _openPageContent(entry),
     );
   }
 
-  void _openPageContent(BuildContext context, ContentsEntry entry) {
-    PageContentOverlay.show(context, entry);
+  void _openPageContent(ContentsEntry entry) {
+    ref.read(pdfProvider.notifier).setSelectedEntry(entry);
   }
 }
 
@@ -183,12 +204,14 @@ class _NodeTitle extends StatelessWidget {
     required this.pageLabel,
     required this.onPageTap,
     required this.depth,
+    required this.isSelected,
   });
 
   final String title;
   final String pageLabel;
   final VoidCallback onPageTap;
   final int depth;
+  final bool isSelected;
 
   @override
   Widget build(BuildContext context) {
@@ -200,7 +223,7 @@ class _NodeTitle extends StatelessWidget {
             style: TextStyle(
               fontSize: depth == 0 ? 15 : 14,
               fontWeight: depth == 0 ? FontWeight.w600 : FontWeight.w500,
-              color: Colors.black87,
+              color: isSelected ? Colors.blue.shade700 : Colors.black87,
             ),
           ),
         ),
