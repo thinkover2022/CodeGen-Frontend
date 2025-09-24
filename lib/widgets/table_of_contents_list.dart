@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/contents_entry.dart';
 import '../providers/pdf_provider.dart';
-import '../screens/page_content_screen.dart';
+import 'page_overlay.dart';
 
 class TableOfContentsList extends ConsumerStatefulWidget {
   const TableOfContentsList({super.key});
@@ -166,14 +166,7 @@ class _TableOfContentsListState extends ConsumerState<TableOfContentsList> {
   }
 
   void _openPageContent(BuildContext context, ContentsEntry entry) {
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (context) => PageContentScreen(
-          pageNumber: entry.pageNumber,
-          title: entry.title,
-        ),
-      ),
-    );
+    PageContentOverlay.show(context, entry);
   }
 }
 

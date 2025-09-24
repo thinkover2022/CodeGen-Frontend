@@ -7,7 +7,7 @@ import '../services/api_service.dart';
 import '../widgets/content_renderer.dart';
 import '../widgets/positioned_page_viewer.dart';
 
-class PageContentScreen extends ConsumerStatefulWidget {
+class PageContentScreen extends StatelessWidget {
   final int pageNumber;
   final String title;
 
@@ -18,19 +18,42 @@ class PageContentScreen extends ConsumerStatefulWidget {
   });
 
   @override
-  ConsumerState<PageContentScreen> createState() => _PageContentScreenState();
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.white,
+      body: SafeArea(
+        child: PageContentView(
+          pageNumber: pageNumber,
+          title: title,
+        ),
+      ),
+    );
+  }
 }
 
-class _PageContentScreenState extends ConsumerState<PageContentScreen> {
+class PageContentView extends ConsumerStatefulWidget {
+  final int pageNumber;
+  final String title;
+  final VoidCallback? onClose;
+
+  const PageContentView({
+    super.key,
+    required this.pageNumber,
+    required this.title,
+    this.onClose,
+  });
+
+  @override
+  ConsumerState<PageContentView> createState() => _PageContentViewState();
+}
+
+class _PageContentViewState extends ConsumerState<PageContentView> {
   bool _isLoading = false;
   PageContentAnalysisResponse? _analysisResponse;
   String? _errorMessage;
   final ApiService _apiService = ApiService();
-  
-  // 분석 모드: 기본 또는 상세
+
   bool _useDetailedAnalysis = true;
-  
-  // 상세 분석용 추가 데이터
   Size? _pageSize;
 
   @override
@@ -54,15 +77,14 @@ class _PageContentScreenState extends ConsumerState<PageContentScreen> {
     });
 
     try {
-      final response = _useDetailedAnalysis
-          ? await _apiService.analyzePageDetailedContent(widget.pageNumber, fileId)
-          : await _apiService.analyzePageDetailedContent(widget.pageNumber, fileId); // 기본도 상세 분석 사용
-      
+      final response = await _apiService.analyzePageDetailedContent(
+        widget.pageNumber,
+        fileId,
+      );
+
       setState(() {
         _analysisResponse = response;
         _isLoading = false;
-        
-        // 페이지 크기 추정 (A4 기본값 또는 콘텐츠 범위에서 계산)
         if (_analysisResponse!.content.isNotEmpty) {
           _pageSize = _estimatePageSize(_analysisResponse!.content);
         }
@@ -77,17 +99,60 @@ class _PageContentScreenState extends ConsumerState<PageContentScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(12.0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildHeader(context),
+          const SizedBox(height: 8),
+          if (_analysisResponse != null) ...[
+            ContentStatsWidget(contentItems: _analysisResponse!.content),
+            const Divider(height: 1),
+          ],
+          const SizedBox(height: 8),
+          Expanded(child: _buildContentArea()),
+        ],
+      ),
+    );
+  }
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Text('${widget.title} - 페이지 ${widget.pageNumber}'),
-        backgroundColor: Colors.blue.shade600,
-        foregroundColor: Colors.white,
-        actions: [
-          // 분석 모드 토글
+  Widget _buildHeader(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: Colors.blueGrey.shade50,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  widget.title,
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '페이지 ${widget.pageNumber}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: Colors.grey.shade700,
+                  ),
+                ),
+              ],
+            ),
+          ),
           PopupMenuButton<String>(
-            icon: Icon(_useDetailedAnalysis ? Icons.view_module : Icons.list),
             tooltip: '렌더링 모드',
+            icon: Icon(
+              _useDetailedAnalysis ? Icons.view_module : Icons.list,
+              color: Colors.blue.shade600,
+            ),
             onSelected: (value) {
               setState(() {
                 _useDetailedAnalysis = value == 'detailed';
@@ -124,30 +189,21 @@ class _PageContentScreenState extends ConsumerState<PageContentScreen> {
             ],
           ),
           IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: _loadPageAnalysis,
             tooltip: '새로고침',
+            icon: const Icon(Icons.refresh),
+            onPressed: _isLoading ? null : _loadPageAnalysis,
           ),
-          if (_analysisResponse != null)
+          IconButton(
+            tooltip: '콘텐츠 통계',
+            icon: const Icon(Icons.info_outline),
+            onPressed: _analysisResponse == null ? null : _showContentStats,
+          ),
+          if (widget.onClose != null)
             IconButton(
-              icon: const Icon(Icons.info_outline),
-              onPressed: _showContentStats,
-              tooltip: '콘텐츠 통계',
+              tooltip: '닫기',
+              icon: const Icon(Icons.close),
+              onPressed: widget.onClose,
             ),
-        ],
-      ),
-      body: Column(
-        children: [
-          // 페이지 정보 및 통계 표시
-          if (_analysisResponse != null) ...[
-            ContentStatsWidget(contentItems: _analysisResponse!.content),
-            const Divider(height: 1),
-          ],
-
-          // 내용 표시 영역
-          Expanded(
-            child: _buildContentArea(),
-          ),
         ],
       ),
     );
@@ -253,15 +309,13 @@ class _PageContentScreenState extends ConsumerState<PageContentScreen> {
       );
     }
 
-    // 상세 분석 모드인 경우 2D 위치 기반 렌더링 사용
     if (_useDetailedAnalysis) {
       return PositionedPageViewer(
         contentItems: _analysisResponse!.content,
         pageSize: _pageSize,
       );
     }
-    
-    // 기본 모드인 경우 기존 목록 렌더링 사용
+
     return PageContentListView(
       contentItems: _analysisResponse!.content,
     );
@@ -278,7 +332,7 @@ class _PageContentScreenState extends ConsumerState<PageContentScreen> {
 
     showDialog(
       context: context,
-      builder: (context) => AlertDialog(
+      builder: (dialogContext) => AlertDialog(
         title: const Text('콘텐츠 분석 결과'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -292,7 +346,7 @@ class _PageContentScreenState extends ConsumerState<PageContentScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: () => Navigator.of(dialogContext).pop(),
             child: const Text('확인'),
           ),
         ],
@@ -315,32 +369,28 @@ class _PageContentScreenState extends ConsumerState<PageContentScreen> {
       ),
     );
   }
-  
-  /// 콘텐츠 범위에서 페이지 크기 추정
+
   Size _estimatePageSize(List<PageContentItem> items) {
     if (items.isEmpty) {
-      return const Size(595, 842); // A4 기본값
+      return const Size(595, 842);
     }
-    
+
     double maxX = 0;
     double maxY = 0;
-    
+
     for (final item in items) {
       final rightEdge = item.x + item.width;
       final bottomEdge = item.y + item.height;
-      
       if (rightEdge > maxX) maxX = rightEdge;
       if (bottomEdge > maxY) maxY = bottomEdge;
     }
-    
-    // 여유 공간 추가 (10% 마진)
+
     maxX *= 1.1;
     maxY *= 1.1;
-    
-    // 최소 크기 보장
+
     maxX = maxX < 400 ? 595 : maxX;
     maxY = maxY < 400 ? 842 : maxY;
-    
+
     return Size(maxX, maxY);
   }
 }
