@@ -1,0 +1,57 @@
+name: pdf_contents_extractor
+description: STM32 데이터시트 PDF 목차 추출기
+
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.0.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  
+  # HTTP 클라이언트
+  http: ^1.1.0
+  
+  # 파일 선택
+  file_picker: ^6.1.1
+  
+  
+  # 상태 관리
+  flutter_riverpod: ^2.4.9
+  
+  # UI 컴포넌트
+  cupertino_icons: ^1.0.2
+  
+  # LaTeX 렌더링
+  flutter_tex: ^4.0.9
+  
+  # SVG 렌더링
+  flutter_svg: ^2.0.10+1
+  
+  # 이미지 캐싱
+  cached_network_image: ^3.3.1
+  
+  # Base64 디코딩
+  convert: ^3.1.1
+  
+  # latex 렌더링
+  flutter_math_fork: 0.7.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  
+  flutter_lints: ^3.0.0
+  json_serializable: ^6.7.1
+  build_runner: ^2.4.7
+
+dependency_overrides:
+  # flutter_math_fork의 호환성 문제 해결을 위한 오버라이드
+  flutter:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true
