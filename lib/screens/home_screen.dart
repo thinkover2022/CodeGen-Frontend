@@ -11,8 +11,6 @@ class HomeScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final errorMessage = ref.watch(errorMessageProvider);
-
     return Scaffold(
       appBar: AppBar(
         title: const Text('PDF 목차 추출기'),
@@ -22,55 +20,230 @@ class HomeScreen extends ConsumerWidget {
       ),
       body: Padding(
         padding: const EdgeInsets.all(16.0),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final maxWidth = constraints.maxWidth;
+            final initialWidth = maxWidth * 0.35;
+            return _ResizableSplitView(
+              initialPrimaryWidth: initialWidth,
+              primary: Consumer(builder: (context, ref, _) {
+                return _Sidebar(errorMessage: ref.watch(errorMessageProvider));
+              }),
+              secondary: const _ContentViewer(),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _ResizableSplitView extends StatefulWidget {
+  const _ResizableSplitView({
+    required this.primary,
+    required this.secondary,
+    required this.initialPrimaryWidth,
+  });
+
+  final Widget primary;
+  final Widget secondary;
+  final double initialPrimaryWidth;
+
+  @override
+  State<_ResizableSplitView> createState() => _ResizableSplitViewState();
+}
+
+class _ResizableSplitViewState extends State<_ResizableSplitView> {
+  static const double _minPrimaryWidth = 240;
+  static const double _minSecondaryWidth = 320;
+  static const double _dividerWidth = 12;
+
+  late double _primaryWidth;
+
+  @override
+  void initState() {
+    super.initState();
+    _primaryWidth = widget.initialPrimaryWidth;
+  }
+
+  @override
+  void didUpdateWidget(covariant _ResizableSplitView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.initialPrimaryWidth != widget.initialPrimaryWidth) {
+      _primaryWidth = widget.initialPrimaryWidth;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxWidth = constraints.maxWidth;
+        final clampedPrimary = _primaryWidth.clamp(
+          _minPrimaryWidth,
+          (maxWidth - _minSecondaryWidth).clamp(_minPrimaryWidth, maxWidth),
+        );
+
+        if (clampedPrimary != _primaryWidth) {
+          _primaryWidth = clampedPrimary.toDouble();
+        }
+
+        final secondaryWidth = (maxWidth - _dividerWidth - _primaryWidth)
+            .clamp(_minSecondaryWidth, maxWidth);
+
+        return Row(
           children: [
-            Expanded(
-              flex: 3,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (errorMessage != null) ...[
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      margin: const EdgeInsets.only(bottom: 16),
-                      decoration: BoxDecoration(
-                        color: Colors.red.shade50,
-                        border: Border.all(color: Colors.red.shade200),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.error, color: Colors.red),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              errorMessage,
-                              style: TextStyle(color: Colors.red.shade700),
-                            ),
-                          ),
-                          IconButton(
-                            icon: const Icon(Icons.close, color: Colors.red),
-                            onPressed: () {
-                              ref.read(pdfProvider.notifier).clearError();
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                  const UploadSection(),
-                  const SizedBox(height: 24),
-                  const Expanded(child: TableOfContentsList()),
-                ],
-              ),
+            SizedBox(
+              width: _primaryWidth,
+              child: widget.primary,
             ),
-            const SizedBox(width: 16),
-            const Expanded(
-              flex: 5,
-              child: _ContentViewer(),
+            _SplitHandle(
+              onDrag: (delta) {
+                setState(() {
+                  _primaryWidth = (_primaryWidth + delta)
+                      .clamp(_minPrimaryWidth, maxWidth - _minSecondaryWidth);
+                });
+              },
+            ),
+            SizedBox(
+              width: secondaryWidth.toDouble(),
+              child: widget.secondary,
             ),
           ],
+        );
+      },
+    );
+  }
+}
+
+class _SplitHandle extends StatelessWidget {
+  const _SplitHandle({required this.onDrag});
+
+  final ValueChanged<double> onDrag;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.resizeColumn,
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onHorizontalDragUpdate: (details) => onDrag(details.delta.dx),
+        child: Container(
+          width: _ResizableSplitViewState._dividerWidth,
+          margin: const EdgeInsets.symmetric(vertical: 8),
+          decoration: BoxDecoration(
+            color: Colors.grey.shade200,
+            borderRadius: BorderRadius.circular(4),
+            border: Border.all(color: Colors.grey.shade300),
+          ),
+          child: Center(
+            child: Container(
+              width: 2,
+              height: double.infinity,
+              color: Colors.grey.shade400,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Sidebar extends StatelessWidget {
+  const _Sidebar({required this.errorMessage});
+
+  final String? errorMessage;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const UploadSection(),
+        if (errorMessage != null) ...[
+          const SizedBox(height: 12),
+          _ErrorBanner(message: errorMessage!),
+        ],
+        const SizedBox(height: 12),
+        const Expanded(child: TableOfContentsList()),
+      ],
+    );
+  }
+}
+
+class _ErrorBanner extends StatelessWidget {
+  const _ErrorBanner({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.red.shade50,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.red.shade200),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.error_outline, color: Colors.red.shade400),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(color: Colors.red.shade700),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ContentPlaceholder extends StatelessWidget {
+  const _ContentPlaceholder({
+    required this.icon,
+    required this.title,
+    required this.description,
+  });
+
+  final IconData icon;
+  final String title;
+  final String description;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      elevation: 2,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 32.0),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 64, color: Colors.blue.shade300),
+              const SizedBox(height: 16),
+              Text(
+                title,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                description,
+                style: TextStyle(
+                  fontSize: 14,
+                  color: Colors.grey.shade600,
+                ),
+                textAlign: TextAlign.center,
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -119,54 +292,6 @@ class _ContentViewer extends ConsumerWidget {
           pageNumber: selectedEntry.pageNumber,
           title: selectedEntry.title,
           onClose: () => ref.read(pdfProvider.notifier).setSelectedEntry(null),
-        ),
-      ),
-    );
-  }
-}
-
-class _ContentPlaceholder extends StatelessWidget {
-  const _ContentPlaceholder({
-    required this.icon,
-    required this.title,
-    required this.description,
-  });
-
-  final IconData icon;
-  final String title;
-  final String description;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      elevation: 2,
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 32.0),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 64, color: Colors.blue.shade300),
-              const SizedBox(height: 16),
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                description,
-                style: TextStyle(
-                  fontSize: 14,
-                  color: Colors.grey.shade600,
-                ),
-                textAlign: TextAlign.center,
-              ),
-            ],
-          ),
         ),
       ),
     );
