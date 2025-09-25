@@ -3,17 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/page_content.dart';
 import '../providers/pdf_provider.dart';
-import '../widgets/content_renderer.dart';
 import '../widgets/positioned_page_viewer.dart';
 
 class PageContentScreen extends StatelessWidget {
   final int pageNumber;
-  final String title;
 
   const PageContentScreen({
     super.key,
     required this.pageNumber,
-    required this.title,
   });
 
   @override
@@ -23,7 +20,6 @@ class PageContentScreen extends StatelessWidget {
       body: SafeArea(
         child: PageContentView(
           pageNumber: pageNumber,
-          title: title,
         ),
       ),
     );
@@ -32,14 +28,10 @@ class PageContentScreen extends StatelessWidget {
 
 class PageContentView extends ConsumerStatefulWidget {
   final int pageNumber;
-  final String title;
-  final VoidCallback? onClose;
 
   const PageContentView({
     super.key,
     required this.pageNumber,
-    required this.title,
-    this.onClose,
   });
 
   @override
@@ -47,16 +39,11 @@ class PageContentView extends ConsumerStatefulWidget {
 }
 
 class _PageContentViewState extends ConsumerState<PageContentView> {
-  bool _useDetailedAnalysis = true;
   bool _isRefreshing = false;
 
   @override
   Widget build(BuildContext context) {
     final pageContentAsync = ref.watch(pageContentProvider(widget.pageNumber));
-    final response = pageContentAsync.maybeWhen(
-      data: (data) => data,
-      orElse: () => null,
-    );
 
     return Padding(
       padding: const EdgeInsets.all(12.0),
@@ -66,18 +53,11 @@ class _PageContentViewState extends ConsumerState<PageContentView> {
           _buildHeader(
             context,
             isLoading: pageContentAsync.isLoading,
-            response: response,
           ),
           const SizedBox(height: 8),
-          if (response != null && response.content.isNotEmpty) ...[
-            ContentStatsWidget(contentItems: response.content),
-            const Divider(height: 1),
-            const SizedBox(height: 8),
-          ] else
-            const SizedBox(height: 8),
           Expanded(
             child: pageContentAsync.when(
-              loading: () => _buildLoadingView(),
+              loading: _buildLoadingView,
               error: (error, _) => _buildErrorView(error.toString()),
               data: (data) => _buildContentView(data),
             ),
@@ -90,10 +70,18 @@ class _PageContentViewState extends ConsumerState<PageContentView> {
   Widget _buildHeader(
     BuildContext context, {
     required bool isLoading,
-    required PageContentAnalysisResponse? response,
   }) {
     final theme = Theme.of(context);
-    final hasContent = response != null && response.content.isNotEmpty;
+    final entries = ref.watch(contentsProvider);
+
+    String title = '페이지 ${widget.pageNumber}';
+    for (final entry in entries) {
+      if (entry.pageNumber == widget.pageNumber) {
+        title = entry.title;
+        break;
+      }
+    }
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
@@ -107,7 +95,7 @@ class _PageContentViewState extends ConsumerState<PageContentView> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  widget.title,
+                  title,
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.bold,
                   ),
@@ -122,46 +110,6 @@ class _PageContentViewState extends ConsumerState<PageContentView> {
               ],
             ),
           ),
-          PopupMenuButton<String>(
-            tooltip: '렌더링 모드',
-            icon: Icon(
-              _useDetailedAnalysis ? Icons.view_module : Icons.list,
-              color: Colors.blue.shade600,
-            ),
-            onSelected: (value) {
-              setState(() {
-                _useDetailedAnalysis = value == 'detailed';
-              });
-            },
-            itemBuilder: (context) => [
-              PopupMenuItem(
-                value: 'detailed',
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.view_module,
-                      color: _useDetailedAnalysis ? Colors.blue : null,
-                    ),
-                    const SizedBox(width: 8),
-                    const Text('2D 정밀 렌더링'),
-                  ],
-                ),
-              ),
-              PopupMenuItem(
-                value: 'basic',
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.list,
-                      color: !_useDetailedAnalysis ? Colors.blue : null,
-                    ),
-                    const SizedBox(width: 8),
-                    const Text('순차 목록 보기'),
-                  ],
-                ),
-              ),
-            ],
-          ),
           IconButton(
             tooltip: '새로고침',
             icon: _isRefreshing
@@ -171,47 +119,11 @@ class _PageContentViewState extends ConsumerState<PageContentView> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.refresh),
-            onPressed: (isLoading || _isRefreshing) ? null : _handleRefresh,
+            onPressed: isLoading || _isRefreshing ? null : _handleRefresh,
           ),
-          IconButton(
-            tooltip: '콘텐츠 통계',
-            icon: const Icon(Icons.info_outline),
-            onPressed: hasContent ? () => _showContentStats(response) : null,
-          ),
-          if (widget.onClose != null)
-            IconButton(
-              tooltip: '닫기',
-              icon: const Icon(Icons.close),
-              onPressed: widget.onClose,
-            ),
         ],
       ),
     );
-  }
-
-  Future<void> _handleRefresh() async {
-    if (_isRefreshing) return;
-    setState(() {
-      _isRefreshing = true;
-    });
-    try {
-      await ref
-          .read(pdfProvider.notifier)
-          .refreshPageContent(widget.pageNumber);
-      ref.invalidate(pageContentProvider(widget.pageNumber));
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('페이지를 새로고침하는 중 오류가 발생했습니다: $e')),
-        );
-      }
-    } finally {
-      if (mounted) {
-        setState(() {
-          _isRefreshing = false;
-        });
-      }
-    }
   }
 
   Widget _buildLoadingView() {
@@ -227,7 +139,7 @@ class _PageContentViewState extends ConsumerState<PageContentView> {
           ),
           const SizedBox(height: 8),
           Text(
-            'LaTeX, SVG, PNG 콘텐츠를 추출하고 있습니다.',
+            '콘텐츠를 불러오고 있습니다.',
             style: TextStyle(
               color: Colors.grey.shade500,
               fontSize: 12,
@@ -297,7 +209,7 @@ class _PageContentViewState extends ConsumerState<PageContentView> {
             ),
             const SizedBox(height: 8),
             Text(
-              '이 페이지에는 텍스트나 이미지가 없거나\n분석할 수 없는 형태일 수 있습니다.',
+              '이 페이지에는 표시할 콘텐츠가 없거나\n분석할 수 없는 형태일 수 있습니다.',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 12,
@@ -316,67 +228,35 @@ class _PageContentViewState extends ConsumerState<PageContentView> {
 
     final pageSize = _estimatePageSize(response.content);
 
-    if (_useDetailedAnalysis) {
-      return PositionedPageViewer(
-        contentItems: response.content,
-        pageSize: pageSize,
-      );
-    }
-
-    return PageContentListView(
+    return PositionedPageViewer(
       contentItems: response.content,
+      pageSize: pageSize,
     );
   }
 
-  void _showContentStats(PageContentAnalysisResponse? response) {
-    if (response == null) {
-      return;
+  Future<void> _handleRefresh() async {
+    if (_isRefreshing) return;
+    setState(() {
+      _isRefreshing = true;
+    });
+    try {
+      await ref
+          .read(pdfProvider.notifier)
+          .refreshPageContent(widget.pageNumber);
+      ref.invalidate(pageContentProvider(widget.pageNumber));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('페이지를 새로고침하는 중 오류가 발생했습니다: $e')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isRefreshing = false;
+        });
+      }
     }
-
-    final items = response.content;
-    final textCount = items.where((item) => item.isText).length;
-    final latexCount = items.where((item) => item.isLatex).length;
-    final svgCount = items.where((item) => item.isSvg).length;
-    final pngCount = items.where((item) => item.isPng).length;
-
-    showDialog(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('콘텐츠 분석 결과'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _buildStatRow('총 항목', items.length.toString()),
-            _buildStatRow('일반 텍스트', textCount.toString()),
-            _buildStatRow('LaTeX 수식', latexCount.toString()),
-            _buildStatRow('SVG 벡터', svgCount.toString()),
-            _buildStatRow('PNG 이미지', pngCount.toString()),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('확인'),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStatRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4.0),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label),
-          Text(
-            value,
-            style: const TextStyle(fontWeight: FontWeight.bold),
-          ),
-        ],
-      ),
-    );
   }
 
   Size _estimatePageSize(List<PageContentItem> items) {

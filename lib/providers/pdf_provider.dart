@@ -72,6 +72,8 @@ class PdfNotifier extends StateNotifier<PdfState> {
 
   PdfNotifier(this._apiService) : super(const PdfState());
 
+  static const int _maxCachedPages = 10;
+
   // PDF 파일 업로드
   Future<bool> uploadPdf(File file) async {
     state = state.copyWith(isLoading: true, clearError: true);
@@ -87,6 +89,7 @@ class PdfNotifier extends StateNotifier<PdfState> {
           currentFileId: response.fileId,
           selectedEntry: null,
           clearPageCache: true,
+          currentPageNumber: null,
         );
         return true;
       } else {
@@ -113,15 +116,11 @@ class PdfNotifier extends StateNotifier<PdfState> {
   Future<void> setSelectedEntry(ContentsEntry? entry) async {
     state = state.copyWith(selectedEntry: entry);
     if (entry == null) {
+      await _setCurrentPage(null);
       return;
     }
 
-    try {
-      await ensurePageContent(entry.pageNumber);
-      _prefetchAround(entry.pageNumber);
-    } catch (e) {
-      state = state.copyWith(errorMessage: e.toString());
-    }
+    await _setCurrentPage(entry.pageNumber);
   }
 
   // 에러 초기화
@@ -171,47 +170,23 @@ class PdfNotifier extends StateNotifier<PdfState> {
   }
 
   Future<void> goToNextEntry() async {
-    final contents = state.contents;
-    if (contents.isEmpty) {
+    final nextPage =
+        (state.currentPageNumber ?? state.selectedEntry?.pageNumber);
+    if (nextPage == null) {
       return;
     }
 
-    final current = state.selectedEntry;
-    if (current == null) {
-      await setSelectedEntry(contents.first);
-      return;
-    }
-
-    final index = contents.indexWhere(
-      (entry) => entry.pageNumber == current.pageNumber,
-    );
-    if (index == -1 || index + 1 >= contents.length) {
-      return;
-    }
-
-    await setSelectedEntry(contents[index + 1]);
+    await _setCurrentPage(nextPage + 1);
   }
 
   Future<void> goToPreviousEntry() async {
-    final contents = state.contents;
-    if (contents.isEmpty) {
+    final prevPage =
+        (state.currentPageNumber ?? state.selectedEntry?.pageNumber);
+    if (prevPage == null || prevPage <= 1) {
       return;
     }
 
-    final current = state.selectedEntry;
-    if (current == null) {
-      await setSelectedEntry(contents.first);
-      return;
-    }
-
-    final index = contents.indexWhere(
-      (entry) => entry.pageNumber == current.pageNumber,
-    );
-    if (index <= 0) {
-      return;
-    }
-
-    await setSelectedEntry(contents[index - 1]);
+    await _setCurrentPage(prevPage - 1);
   }
 
   void _storePageContent(
@@ -227,6 +202,12 @@ class PdfNotifier extends StateNotifier<PdfState> {
     }
 
     cache[response.page] = response;
+
+    if (cache.length > _maxCachedPages) {
+      final firstKey = cache.keys.first;
+      cache.remove(firstKey);
+    }
+
     state = state.copyWith(pageContentCache: cache);
   }
 
@@ -244,13 +225,6 @@ class PdfNotifier extends StateNotifier<PdfState> {
       return;
     }
 
-    final hasEntry = state.contents.any(
-      (entry) => entry.pageNumber == pageNumber,
-    );
-    if (!hasEntry) {
-      return;
-    }
-
     final fileId = state.currentFileId;
     if (fileId == null) {
       return;
@@ -265,6 +239,30 @@ class PdfNotifier extends StateNotifier<PdfState> {
     } catch (_) {
       // 사전 로드 실패는 무시
     }
+  }
+
+  Future<void> _setCurrentPage(int? pageNumber) async {
+    if (pageNumber == null) {
+      state = state.copyWith(currentPageNumber: null);
+      return;
+    }
+
+    if (pageNumber <= 0) {
+      return;
+    }
+
+    try {
+      await ensurePageContent(pageNumber);
+
+      state = state.copyWith(currentPageNumber: pageNumber);
+      _prefetchAround(pageNumber);
+    } catch (e) {
+      state = state.copyWith(errorMessage: e.toString());
+    }
+  }
+
+  Future<void> setCurrentPage(int pageNumber) async {
+    await _setCurrentPage(pageNumber);
   }
 }
 
@@ -301,6 +299,10 @@ final selectedEntryProvider = Provider<ContentsEntry?>((ref) {
 
 final fileIdProvider = Provider<String?>((ref) {
   return ref.watch(pdfProvider).currentFileId;
+});
+
+final currentPageNumberProvider = Provider<int?>((ref) {
+  return ref.watch(pdfProvider).currentPageNumber;
 });
 
 final pageContentProvider = FutureProvider.autoDispose

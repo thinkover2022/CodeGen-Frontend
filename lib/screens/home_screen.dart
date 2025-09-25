@@ -1,6 +1,3 @@
-import 'dart:async';
-
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -261,13 +258,16 @@ class _ContentViewer extends ConsumerStatefulWidget {
 }
 
 class _ContentViewerState extends ConsumerState<_ContentViewer> {
-  static const Duration _scrollCooldown = Duration(milliseconds: 250);
-  DateTime? _lastScrollHandledAt;
+  PageController? _pageController;
+  bool _listenerAttached = false;
+  int _currentPageIndex = 0;
+  bool _isInternalJump = false;
 
   @override
   Widget build(BuildContext context) {
     final hasContents = ref.watch(hasContentsProvider);
     final isLoading = ref.watch(isLoadingProvider);
+    final currentPage = ref.watch(currentPageNumberProvider);
     final selectedEntry = ref.watch(selectedEntryProvider);
 
     if (isLoading && !hasContents) {
@@ -286,7 +286,7 @@ class _ContentViewerState extends ConsumerState<_ContentViewer> {
       );
     }
 
-    if (selectedEntry == null) {
+    if (currentPage == null && selectedEntry == null) {
       return const _ContentPlaceholder(
         icon: Icons.menu_book_outlined,
         title: '목차에서 항목을 선택하세요',
@@ -294,56 +294,93 @@ class _ContentViewerState extends ConsumerState<_ContentViewer> {
       );
     }
 
-    return Listener(
-      onPointerSignal: (event) {
-        if (event is PointerScrollEvent) {
-          _handleScroll(event.scrollDelta.dy);
-        }
-      },
-      child: Card(
-        elevation: 4,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(12),
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 200),
-            switchInCurve: Curves.easeOut,
-            switchOutCurve: Curves.easeIn,
-            transitionBuilder: (child, animation) => FadeTransition(
-              opacity: animation,
-              child: child,
-            ),
-            child: PageContentView(
-              key: ValueKey(selectedEntry.pageNumber),
-              pageNumber: selectedEntry.pageNumber,
-              title: selectedEntry.title,
-              onClose: () {
-                unawaited(
-                    ref.read(pdfProvider.notifier).setSelectedEntry(null));
-              },
-            ),
-          ),
+    final targetPageNumber = currentPage ?? selectedEntry?.pageNumber;
+    _ensurePageControllerInitialized(targetPageNumber);
+
+    final controller = _pageController;
+    if (controller == null) {
+      return const _ContentPlaceholder(
+        icon: Icons.menu_book_outlined,
+        title: '목차에서 항목을 선택하세요',
+        description: '왼쪽 목록에서 페이지를 선택하면 이 영역에 내용이 표시됩니다.',
+      );
+    }
+
+    return Card(
+      elevation: 4,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: PageView.builder(
+          controller: controller,
+          scrollDirection: Axis.vertical,
+          onPageChanged: _handlePageChanged,
+          itemBuilder: (context, index) {
+            final pageNumber = index + 1;
+            return PageContentView(
+              key: ValueKey('page-$pageNumber'),
+              pageNumber: pageNumber,
+            );
+          },
         ),
       ),
     );
   }
 
-  void _handleScroll(double deltaY) {
-    if (deltaY == 0) {
+  void _ensurePageControllerInitialized(int? pageNumber) {
+    if (_listenerAttached || pageNumber == null) {
       return;
     }
 
-    final now = DateTime.now();
-    if (_lastScrollHandledAt != null &&
-        now.difference(_lastScrollHandledAt!) < _scrollCooldown) {
-      return;
-    }
-    _lastScrollHandledAt = now;
+    final clamped = pageNumber.clamp(1, 1 << 31);
+    final initialPageNumber = (clamped as num).toInt();
+    _currentPageIndex = initialPageNumber - 1;
+    _pageController = PageController(initialPage: _currentPageIndex);
 
-    final notifier = ref.read(pdfProvider.notifier);
-    if (deltaY > 0) {
-      unawaited(notifier.goToNextEntry());
-    } else {
-      unawaited(notifier.goToPreviousEntry());
-    }
+    ref.listen<int?>(currentPageNumberProvider, (previous, next) {
+      if (next == null) {
+        return;
+      }
+      final targetIndex = next - 1;
+      if (targetIndex == _currentPageIndex) {
+        return;
+      }
+      if (_isInternalJump) {
+        return;
+      }
+      final controller = _pageController;
+      if (controller == null) {
+        return;
+      }
+
+      _isInternalJump = true;
+      controller
+          .animateToPage(
+        targetIndex,
+        duration: const Duration(milliseconds: 250),
+        curve: Curves.easeOut,
+      )
+          .whenComplete(() {
+        _currentPageIndex = targetIndex;
+        _isInternalJump = false;
+      });
+    });
+
+    _listenerAttached = true;
+  }
+
+  void _handlePageChanged(int index) {
+    _currentPageIndex = index;
+    final pageNumber = index + 1;
+    _isInternalJump = true;
+    ref
+        .read(pdfProvider.notifier)
+        .setCurrentPage(pageNumber)
+        .whenComplete(() => _isInternalJump = false);
+  }
+
+  @override
+  void dispose() {
+    _pageController?.dispose();
+    super.dispose();
   }
 }
