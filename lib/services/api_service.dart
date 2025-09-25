@@ -6,9 +6,14 @@ import 'package:http/http.dart' as http;
 import '../models/contents_entry.dart';
 import '../models/page_content.dart';
 
+/// Thin REST client responsible for talking to the FastAPI backend.
 class ApiService {
   static const String baseUrl = 'http://localhost:8000';
   
+  /// Uploads [file] and returns the parsed table-of-contents payload.
+  ///
+  /// Throws [Exception] when the backend responds with a non-200 status
+  /// or if the request fails for network reasons.
   Future<TableOfContentsResponse> uploadPdf(File file) async {
     try {
       var request = http.MultipartRequest(
@@ -35,6 +40,8 @@ class ApiService {
   }
   
   
+  /// Requests deletion of the temporary PDF identified by [fileId].
+  /// Returns `true` when the backend acknowledges the cleanup.
   Future<bool> cleanupFile(String fileId) async {
     try {
       final response = await http.delete(
@@ -48,6 +55,7 @@ class ApiService {
     }
   }
   
+  /// Returns `true` when the backend health-check endpoint is reachable.
   Future<bool> checkHealth() async {
     try {
       final response = await http.get(
@@ -64,6 +72,10 @@ class ApiService {
 
 
   /// 페이지 상세 분석 (개별 문자/벡터/이미지 위치 정보 포함)
+  /// Fetches detailed layout information for [pageNumber] of the uploaded PDF.
+  ///
+  /// Throws [Exception] when the backend reports an error; on success the
+  /// structured content payload is returned.
   Future<PageContentAnalysisResponse> analyzePageDetailedContent(int pageNumber, String fileId) async {
     try {
       final response = await http.post(

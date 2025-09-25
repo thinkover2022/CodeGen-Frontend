@@ -26,8 +26,11 @@ import 'package:flutter_svg/svg.dart';
 ///   ]
 /// }
 ///
-/// 좌표계: JSON이 "좌상단 원점" 기준이라고 가정.
-/// (만약 좌하단 원점이면 invertY=true로 뒤집을 수 있음)
+/// Renders the vector/text/image primitives returned by the backend analysis.
+///
+/// The widget expects coordinates expressed with the top-left corner as the
+/// origin. Set [invertY] to `true` if the payload was generated with a
+/// bottom-left origin.
 class PositionedContentRenderer extends StatelessWidget {
   final Map<String, dynamic> pageJson;
 

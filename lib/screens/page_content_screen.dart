@@ -5,6 +5,7 @@ import '../models/page_content.dart';
 import '../providers/pdf_provider.dart';
 import '../widgets/positioned_page_viewer.dart';
 
+/// Standalone screen version of [PageContentView] used for deep links/debug.
 class PageContentScreen extends StatelessWidget {
   final int pageNumber;
 
@@ -28,6 +29,7 @@ class PageContentScreen extends StatelessWidget {
   }
 }
 
+/// Renders analysed content for a single page while reacting to Riverpod state.
 class PageContentView extends ConsumerStatefulWidget {
   final int pageNumber;
 
@@ -40,6 +42,7 @@ class PageContentView extends ConsumerStatefulWidget {
   ConsumerState<PageContentView> createState() => _PageContentViewState();
 }
 
+/// Stateful logic that reacts to asynchronous page analysis results.
 class _PageContentViewState extends ConsumerState<PageContentView> {
   bool _isRefreshing = false;
 
@@ -57,6 +60,7 @@ class _PageContentViewState extends ConsumerState<PageContentView> {
     );
   }
 
+  /// Builds the loading placeholder shown while the backend responds.
   Widget _buildLoadingView() {
     return Center(
       child: Column(
@@ -81,6 +85,7 @@ class _PageContentViewState extends ConsumerState<PageContentView> {
     );
   }
 
+  /// Builds an error placeholder with a retry button.
   Widget _buildErrorView(String message) {
     return Center(
       child: Column(
@@ -119,6 +124,7 @@ class _PageContentViewState extends ConsumerState<PageContentView> {
     );
   }
 
+  /// Renders the detailed page content using [PositionedPageViewer].
   Widget _buildContentView(PageContentAnalysisResponse response) {
     if (response.content.isEmpty) {
       return Center(
@@ -165,6 +171,7 @@ class _PageContentViewState extends ConsumerState<PageContentView> {
     );
   }
 
+  /// Forces a fresh analysis for the current page.
   Future<void> _handleRefresh() async {
     if (_isRefreshing) return;
     setState(() {
@@ -190,6 +197,7 @@ class _PageContentViewState extends ConsumerState<PageContentView> {
     }
   }
 
+  /// Estimates the original PDF page size from the analysed items.
   Size _estimatePageSize(List<PageContentItem> items) {
     if (items.isEmpty) {
       return const Size(595, 842);

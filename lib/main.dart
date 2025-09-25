@@ -3,10 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'screens/home_screen.dart';
 
+/// Boots the Flutter application and wires Riverpod's dependency container.
 void main() {
   runApp(const ProviderScope(child: MyApp()));
 }
 
+/// Root widget configuring theming and the initial [HomeScreen].
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
 

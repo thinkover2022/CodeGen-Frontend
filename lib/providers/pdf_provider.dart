@@ -7,7 +7,10 @@ import '../models/contents_entry.dart';
 import '../models/page_content.dart';
 import '../services/api_service.dart';
 
-// PDF 상태 클래스
+/// Immutable snapshot of the PDF parsing state shared across the app.
+///
+/// It keeps track of the uploaded file metadata, table-of-contents details,
+/// and the cache of analysed page payloads.
 class PdfState {
   final bool isLoading;
   final String? errorMessage;
@@ -34,6 +37,11 @@ class PdfState {
       tableOfContentsResponse != null &&
       tableOfContentsResponse!.entries.isNotEmpty;
 
+  /// Produces a new [PdfState] instance with selective overrides.
+  ///
+  /// When [clearError] is `true` the [errorMessage] field is nulled out even
+  /// if [errorMessage] is omitted. [pageContentCache] can either be replaced or
+  /// wiped by toggling [clearPageCache].
   PdfState copyWith({
     bool? isLoading,
     String? errorMessage,
@@ -61,12 +69,12 @@ class PdfState {
   }
 }
 
-// API 서비스 프로바이더
+/// Provides a shared [ApiService] instance.
 final apiServiceProvider = Provider<ApiService>((ref) {
   return ApiService();
 });
 
-// PDF 상태 노티파이어
+/// Coordinates PDF uploads, table-of-contents retrieval and page analysis.
 class PdfNotifier extends StateNotifier<PdfState> {
   final ApiService _apiService;
 
@@ -74,7 +82,10 @@ class PdfNotifier extends StateNotifier<PdfState> {
 
   static const int _maxCachedPages = 10;
 
-  // PDF 파일 업로드
+  /// Uploads [file] to the backend and refreshes the table of contents cache.
+  ///
+  /// Returns `true` when the upload/parse succeeds, otherwise stores the
+  /// backend error message and returns `false`.
   Future<bool> uploadPdf(File file) async {
     state = state.copyWith(isLoading: true, clearError: true);
 
@@ -108,11 +119,13 @@ class PdfNotifier extends StateNotifier<PdfState> {
     }
   }
 
-  // 데이터 초기화
+  /// Resets the entire PDF state (typically after a cleanup call).
   void clearData() {
     state = const PdfState();
   }
 
+  /// Marks [entry] as selected and ensures its page has been analysed.
+  /// Passing `null` clears the current selection and page.
   Future<void> setSelectedEntry(ContentsEntry? entry) async {
     state = state.copyWith(selectedEntry: entry);
     if (entry == null) {
@@ -123,12 +136,13 @@ class PdfNotifier extends StateNotifier<PdfState> {
     await _setCurrentPage(entry.pageNumber);
   }
 
-  // 에러 초기화
+  /// Clears the latest error message from the state.
   void clearError() {
     state = state.copyWith(clearError: true);
   }
 
   // 파일 정리
+  /// Invokes the backend cleanup endpoint and then resets the local state.
   Future<void> cleanup() async {
     if (state.currentFileId != null) {
       await _apiService.cleanupFile(state.currentFileId!);
@@ -136,6 +150,9 @@ class PdfNotifier extends StateNotifier<PdfState> {
     clearData();
   }
 
+  /// Returns cached page analysis or fetches it from the backend as needed.
+  ///
+  /// Throws if no file is currently loaded.
   Future<PageContentAnalysisResponse> ensurePageContent(int pageNumber) async {
     final cached = state.pageContentCache[pageNumber];
     if (cached != null) {
@@ -156,6 +173,7 @@ class PdfNotifier extends StateNotifier<PdfState> {
     return response;
   }
 
+  /// Forces a fresh analysis for [pageNumber], replacing any cached result.
   Future<void> refreshPageContent(int pageNumber) async {
     final fileId = state.currentFileId;
     if (fileId == null) {
@@ -169,26 +187,7 @@ class PdfNotifier extends StateNotifier<PdfState> {
     _storePageContent(response, replaceExisting: true);
   }
 
-  Future<void> goToNextEntry() async {
-    final nextPage =
-        (state.currentPageNumber ?? state.selectedEntry?.pageNumber);
-    if (nextPage == null) {
-      return;
-    }
-
-    await _setCurrentPage(nextPage + 1);
-  }
-
-  Future<void> goToPreviousEntry() async {
-    final prevPage =
-        (state.currentPageNumber ?? state.selectedEntry?.pageNumber);
-    if (prevPage == null || prevPage <= 1) {
-      return;
-    }
-
-    await _setCurrentPage(prevPage - 1);
-  }
-
+  /// Adds [response] to the analysed-page cache, optionally replacing existing data.
   void _storePageContent(
     PageContentAnalysisResponse response, {
     bool replaceExisting = false,
@@ -211,11 +210,13 @@ class PdfNotifier extends StateNotifier<PdfState> {
     state = state.copyWith(pageContentCache: cache);
   }
 
+  /// Prefetches the previous and next pages relative to [pageNumber].
   void _prefetchAround(int pageNumber) {
     unawaited(_prefetchPage(pageNumber - 1));
     unawaited(_prefetchPage(pageNumber + 1));
   }
 
+  /// Loads [pageNumber] into the cache if it has not been analysed yet.
   Future<void> _prefetchPage(int pageNumber) async {
     if (pageNumber <= 0) {
       return;
@@ -241,6 +242,9 @@ class PdfNotifier extends StateNotifier<PdfState> {
     }
   }
 
+  /// Updates the state with [pageNumber] and ensures the analysis is cached.
+  ///
+  /// Passing `null` clears the current page information altogether.
   Future<void> _setCurrentPage(int? pageNumber) async {
     if (pageNumber == null) {
       state = state.copyWith(currentPageNumber: null);
@@ -261,6 +265,7 @@ class PdfNotifier extends StateNotifier<PdfState> {
     }
   }
 
+  /// Public helper to update the current page and prefetch neighbouring pages.
   Future<void> setCurrentPage(int pageNumber) async {
     await _setCurrentPage(pageNumber);
   }
@@ -273,38 +278,47 @@ final pdfProvider = StateNotifierProvider<PdfNotifier, PdfState>((ref) {
 });
 
 // 편의 프로바이더들
+/// Convenience provider exposing the loading flag from [PdfState].
 final isLoadingProvider = Provider<bool>((ref) {
   return ref.watch(pdfProvider).isLoading;
 });
 
+/// Convenience provider exposing the latest error message if any.
 final errorMessageProvider = Provider<String?>((ref) {
   return ref.watch(pdfProvider).errorMessage;
 });
 
+/// Convenience provider exposing the uploaded file name, if available.
 final currentFileNameProvider = Provider<String?>((ref) {
   return ref.watch(pdfProvider).currentFileName;
 });
 
+/// Convenience provider exposing the parsed table-of-contents entries.
 final contentsProvider = Provider<List<ContentsEntry>>((ref) {
   return ref.watch(pdfProvider).contents;
 });
 
+/// Convenience provider indicating whether a table of contents is present.
 final hasContentsProvider = Provider<bool>((ref) {
   return ref.watch(pdfProvider).hasContents;
 });
 
+/// Convenience provider exposing the currently selected TOC entry.
 final selectedEntryProvider = Provider<ContentsEntry?>((ref) {
   return ref.watch(pdfProvider).selectedEntry;
 });
 
+/// Convenience provider exposing the backend file identifier.
 final fileIdProvider = Provider<String?>((ref) {
   return ref.watch(pdfProvider).currentFileId;
 });
 
+/// Convenience provider exposing the current page number, if any.
 final currentPageNumberProvider = Provider<int?>((ref) {
   return ref.watch(pdfProvider).currentPageNumber;
 });
 
+/// Lazily loads page analysis while memoising results in [PdfNotifier].
 final pageContentProvider = FutureProvider.autoDispose
     .family<PageContentAnalysisResponse, int>((ref, pageNumber) async {
   final notifier = ref.read(pdfProvider.notifier);

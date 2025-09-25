@@ -7,6 +7,7 @@ import '../screens/page_content_screen.dart';
 import '../widgets/table_of_contents_list.dart';
 import '../widgets/upload_section.dart';
 
+/// Root page that wires the upload panel, table of contents and page viewer.
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
@@ -39,6 +40,7 @@ class HomeScreen extends ConsumerWidget {
   }
 }
 
+/// Adjustable split view allowing the TOC column to be resized at runtime.
 class _ResizableSplitView extends StatefulWidget {
   const _ResizableSplitView({
     required this.primary,
@@ -117,6 +119,7 @@ class _ResizableSplitViewState extends State<_ResizableSplitView> {
   }
 }
 
+/// Narrow drag handle between the sidebar and the content pane.
 class _SplitHandle extends StatelessWidget {
   const _SplitHandle({required this.onDrag});
 
@@ -150,6 +153,7 @@ class _SplitHandle extends StatelessWidget {
   }
 }
 
+/// Displays the upload controls, error message and table of contents list.
 class _Sidebar extends StatelessWidget {
   const _Sidebar({required this.errorMessage});
 
@@ -172,6 +176,7 @@ class _Sidebar extends StatelessWidget {
   }
 }
 
+/// Highlights backend errors in the sidebar.
 class _ErrorBanner extends StatelessWidget {
   const _ErrorBanner({required this.message});
 
@@ -203,6 +208,7 @@ class _ErrorBanner extends StatelessWidget {
   }
 }
 
+/// Reusable card indicating the current state of the content viewer.
 class _ContentPlaceholder extends StatelessWidget {
   const _ContentPlaceholder({
     required this.icon,
@@ -251,6 +257,7 @@ class _ContentPlaceholder extends StatelessWidget {
   }
 }
 
+/// Displays analysed PDF pages in a scrollable list tied to the state cache.
 class _ContentViewer extends ConsumerStatefulWidget {
   const _ContentViewer();
 
@@ -365,6 +372,8 @@ class _ContentViewerState extends ConsumerState<_ContentViewer> {
     );
   }
 
+  /// Ensures the scroll controller is initialised and, if requested by a
+  /// TOC tap, flags the pending page so we can jump once the layout settles.
   void _ensureScrollSetup(int? targetPageNumber) {
     if (_scrollController == null) {
       _scrollController = ScrollController();
@@ -378,6 +387,8 @@ class _ContentViewerState extends ConsumerState<_ContentViewer> {
     }
   }
 
+  /// Keeps [_currentPageIndex] in sync with the scroll offset and notifies
+  /// the provider when the user scrolls far enough into a new page.
   void _handleScroll() {
     if (_viewportExtent <= 0 ||
         _scrollController == null) {
@@ -416,6 +427,7 @@ class _ContentViewerState extends ConsumerState<_ContentViewer> {
     unawaited(ref.read(pdfProvider.notifier).setCurrentPage(pageNumber));
   }
 
+  /// Defers jump handling until after the current frame completes.
   void _scheduleJump() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -423,6 +435,7 @@ class _ContentViewerState extends ConsumerState<_ContentViewer> {
     });
   }
 
+  /// Jumps to the pending page when the scroll controller is ready.
   void _maybeJumpToPending() {
     final page = _pendingJumpPage;
     if (page == null || _viewportExtent <= 0 || _scrollController == null) {
@@ -455,6 +468,8 @@ class _ContentViewerState extends ConsumerState<_ContentViewer> {
     _pendingJumpPage = null;
   }
 
+  /// Determines how many pages to show based on TOC size, cached pages and
+  /// the currently requested target.
   int _resolveTotalPages(WidgetRef ref, int? targetPageNumber) {
     final contents = ref.watch(contentsProvider);
     final cacheKeys = ref.watch(pageCacheKeysProvider);

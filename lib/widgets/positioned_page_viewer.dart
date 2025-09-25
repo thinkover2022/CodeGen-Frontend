@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:pdf_contents_extractor/models/page_content.dart';
 import 'package:pdf_contents_extractor/widgets/positioned_content_renderer.dart';
 
+/// Renders a single PDF page using absolute positioning at a configurable scale.
 class PositionedPageViewer extends StatefulWidget {
   const PositionedPageViewer({
     super.key,
@@ -52,6 +53,7 @@ class _PositionedPageViewerState extends State<PositionedPageViewer> {
     );
   }
 
+  /// Builds the zoom slider displayed above the page preview.
   Widget _buildScaleControls() {
     return Material(
       elevation: 1,
@@ -88,6 +90,7 @@ class _PositionedPageViewerState extends State<PositionedPageViewer> {
     );
   }
 
+  /// Estimates the original PDF page size from the analysed items.
   Size _inferPageSize(List<PageContentItem> items) {
     double maxX = 0;
     double maxY = 0;
@@ -110,6 +113,7 @@ class _PositionedPageViewerState extends State<PositionedPageViewer> {
     return Size(width, height);
   }
 
+  /// Builds the JSON payload expected by [PositionedContentRenderer].
   Map<String, dynamic> _toPageJson(List<PageContentItem> items, Size size) {
     return {
       'page_size': {

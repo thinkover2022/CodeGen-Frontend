@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/contents_entry.dart';
 import '../providers/pdf_provider.dart';
 
+/// Displays the hierarchical table of contents and handles entry selection.
 class TableOfContentsList extends ConsumerStatefulWidget {
   const TableOfContentsList({super.key});
 
@@ -81,6 +82,7 @@ class _TableOfContentsListState extends ConsumerState<TableOfContentsList> {
     );
   }
 
+  /// Groups a flat list of entries into a tree structure keyed by level.
   List<_TocNode> _buildTree(List<ContentsEntry> entries) {
     final List<_TocNode> roots = [];
     final Map<int, _TocNode> levelMap = {};
@@ -120,6 +122,7 @@ class _TableOfContentsListState extends ConsumerState<TableOfContentsList> {
     return roots;
   }
 
+  /// Builds a single TOC node and renders its children recursively.
   Widget _buildNode(
     BuildContext context,
     _TocNode node,
@@ -188,6 +191,7 @@ class _TableOfContentsListState extends ConsumerState<TableOfContentsList> {
     );
   }
 
+  /// Updates the [PdfState] selection when a TOC entry is tapped.
   void _openPageContent(ContentsEntry entry) {
     unawaited(ref.read(pdfProvider.notifier).setSelectedEntry(entry));
   }

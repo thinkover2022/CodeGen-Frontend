@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../providers/pdf_provider.dart';
 
+/// Uploads a PDF file and shows the current upload status.
 class UploadSection extends ConsumerWidget {
   const UploadSection({super.key});
 
@@ -122,6 +123,10 @@ class UploadSection extends ConsumerWidget {
     );
   }
 
+  /// Prompts the user for a PDF file and hands it over to the [PdfNotifier].
+  ///
+  /// Clears the current selection after a successful upload so the user can
+  /// pick a chapter from the refreshed table of contents.
   Future<void> _pickAndUploadFile(WidgetRef ref) async {
     try {
       FilePickerResult? result = await FilePicker.platform.pickFiles(
