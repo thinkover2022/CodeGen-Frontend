@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/page_content.dart';
 import '../providers/pdf_provider.dart';
-import '../services/api_service.dart';
 import '../widgets/content_renderer.dart';
 import '../widgets/positioned_page_viewer.dart';
 
@@ -48,86 +47,53 @@ class PageContentView extends ConsumerStatefulWidget {
 }
 
 class _PageContentViewState extends ConsumerState<PageContentView> {
-  bool _isLoading = false;
-  PageContentAnalysisResponse? _analysisResponse;
-  String? _errorMessage;
-  final ApiService _apiService = ApiService();
-
   bool _useDetailedAnalysis = true;
-  Size? _pageSize;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadPageAnalysis();
-  }
-
-  @override
-  void didUpdateWidget(PageContentView oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.pageNumber != widget.pageNumber) {
-      _loadPageAnalysis();
-    }
-  }
-
-  Future<void> _loadPageAnalysis() async {
-    final fileId = ref.read(fileIdProvider);
-    if (fileId == null) {
-      setState(() {
-        _errorMessage = '파일 ID가 없습니다.';
-      });
-      return;
-    }
-
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-      _analysisResponse = null;
-    });
-
-    try {
-      final response = await _apiService.analyzePageDetailedContent(
-        widget.pageNumber,
-        fileId,
-      );
-
-      setState(() {
-        _analysisResponse = response;
-        _isLoading = false;
-        if (_analysisResponse!.content.isNotEmpty) {
-          _pageSize = _estimatePageSize(_analysisResponse!.content);
-        }
-      });
-    } catch (e) {
-      setState(() {
-        _errorMessage = e.toString();
-        _isLoading = false;
-      });
-    }
-  }
+  bool _isRefreshing = false;
 
   @override
   Widget build(BuildContext context) {
+    final pageContentAsync = ref.watch(pageContentProvider(widget.pageNumber));
+    final response = pageContentAsync.maybeWhen(
+      data: (data) => data,
+      orElse: () => null,
+    );
+
     return Padding(
       padding: const EdgeInsets.all(12.0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _buildHeader(context),
+          _buildHeader(
+            context,
+            isLoading: pageContentAsync.isLoading,
+            response: response,
+          ),
           const SizedBox(height: 8),
-          if (_analysisResponse != null) ...[
-            ContentStatsWidget(contentItems: _analysisResponse!.content),
+          if (response != null && response.content.isNotEmpty) ...[
+            ContentStatsWidget(contentItems: response.content),
             const Divider(height: 1),
-          ],
-          const SizedBox(height: 8),
-          Expanded(child: _buildContentArea()),
+            const SizedBox(height: 8),
+          ] else
+            const SizedBox(height: 8),
+          Expanded(
+            child: pageContentAsync.when(
+              loading: () => _buildLoadingView(),
+              error: (error, _) => _buildErrorView(error.toString()),
+              data: (data) => _buildContentView(data),
+            ),
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildHeader(BuildContext context) {
+  Widget _buildHeader(
+    BuildContext context, {
+    required bool isLoading,
+    required PageContentAnalysisResponse? response,
+  }) {
     final theme = Theme.of(context);
+    final hasContent = response != null && response.content.isNotEmpty;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
@@ -166,7 +132,6 @@ class _PageContentViewState extends ConsumerState<PageContentView> {
               setState(() {
                 _useDetailedAnalysis = value == 'detailed';
               });
-              _loadPageAnalysis();
             },
             itemBuilder: (context) => [
               PopupMenuItem(
@@ -199,13 +164,19 @@ class _PageContentViewState extends ConsumerState<PageContentView> {
           ),
           IconButton(
             tooltip: '새로고침',
-            icon: const Icon(Icons.refresh),
-            onPressed: _isLoading ? null : _loadPageAnalysis,
+            icon: _isRefreshing
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh),
+            onPressed: (isLoading || _isRefreshing) ? null : _handleRefresh,
           ),
           IconButton(
             tooltip: '콘텐츠 통계',
             icon: const Icon(Icons.info_outline),
-            onPressed: _analysisResponse == null ? null : _showContentStats,
+            onPressed: hasContent ? () => _showContentStats(response) : null,
           ),
           if (widget.onClose != null)
             IconButton(
@@ -218,70 +189,95 @@ class _PageContentViewState extends ConsumerState<PageContentView> {
     );
   }
 
-  Widget _buildContentArea() {
-    if (_isLoading) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const CircularProgressIndicator(),
-            const SizedBox(height: 16),
-            Text(
-              '페이지 분석 중...',
-              style: TextStyle(color: Colors.grey.shade600),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'LaTeX, SVG, PNG 콘텐츠를 추출하고 있습니다.',
-              style: TextStyle(
-                color: Colors.grey.shade500,
-                fontSize: 12,
-              ),
-            ),
-          ],
-        ),
-      );
+  Future<void> _handleRefresh() async {
+    if (_isRefreshing) return;
+    setState(() {
+      _isRefreshing = true;
+    });
+    try {
+      await ref
+          .read(pdfProvider.notifier)
+          .refreshPageContent(widget.pageNumber);
+      ref.invalidate(pageContentProvider(widget.pageNumber));
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('페이지를 새로고침하는 중 오류가 발생했습니다: $e')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isRefreshing = false;
+        });
+      }
     }
+  }
 
-    if (_errorMessage != null) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.error_outline,
-              size: 64,
-              color: Colors.red.shade400,
+  Widget _buildLoadingView() {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          const CircularProgressIndicator(),
+          const SizedBox(height: 16),
+          Text(
+            '페이지 분석 중...',
+            style: TextStyle(color: Colors.grey.shade600),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'LaTeX, SVG, PNG 콘텐츠를 추출하고 있습니다.',
+            style: TextStyle(
+              color: Colors.grey.shade500,
+              fontSize: 12,
             ),
-            const SizedBox(height: 16),
-            Text(
-              '분석 오류',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: Colors.red.shade700,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 32),
-              child: Text(
-                _errorMessage!,
-                textAlign: TextAlign.center,
-                style: TextStyle(color: Colors.red.shade600),
-              ),
-            ),
-            const SizedBox(height: 16),
-            ElevatedButton(
-              onPressed: _loadPageAnalysis,
-              child: const Text('다시 시도'),
-            ),
-          ],
-        ),
-      );
-    }
+          ),
+        ],
+      ),
+    );
+  }
 
-    if (_analysisResponse == null || _analysisResponse!.content.isEmpty) {
+  Widget _buildErrorView(String message) {
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            Icons.error_outline,
+            size: 64,
+            color: Colors.red.shade400,
+          ),
+          const SizedBox(height: 16),
+          Text(
+            '분석 오류',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+              color: Colors.red.shade700,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 32),
+            child: Text(
+              message,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.red.shade600),
+            ),
+          ),
+          const SizedBox(height: 16),
+          ElevatedButton(
+            onPressed: _handleRefresh,
+            child: const Text('다시 시도'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildContentView(PageContentAnalysisResponse response) {
+    if (response.content.isEmpty) {
       return Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -310,7 +306,7 @@ class _PageContentViewState extends ConsumerState<PageContentView> {
             ),
             const SizedBox(height: 16),
             ElevatedButton(
-              onPressed: _loadPageAnalysis,
+              onPressed: _handleRefresh,
               child: const Text('다시 분석'),
             ),
           ],
@@ -318,22 +314,26 @@ class _PageContentViewState extends ConsumerState<PageContentView> {
       );
     }
 
+    final pageSize = _estimatePageSize(response.content);
+
     if (_useDetailedAnalysis) {
       return PositionedPageViewer(
-        contentItems: _analysisResponse!.content,
-        pageSize: _pageSize,
+        contentItems: response.content,
+        pageSize: pageSize,
       );
     }
 
     return PageContentListView(
-      contentItems: _analysisResponse!.content,
+      contentItems: response.content,
     );
   }
 
-  void _showContentStats() {
-    if (_analysisResponse == null) return;
+  void _showContentStats(PageContentAnalysisResponse? response) {
+    if (response == null) {
+      return;
+    }
 
-    final items = _analysisResponse!.content;
+    final items = response.content;
     final textCount = items.where((item) => item.isText).length;
     final latexCount = items.where((item) => item.isLatex).length;
     final svgCount = items.where((item) => item.isSvg).length;

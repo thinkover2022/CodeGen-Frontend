@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/contents_entry.dart';
+import '../models/page_content.dart';
 import '../services/api_service.dart';
 
 // PDF 상태 클래스
@@ -14,6 +16,7 @@ class PdfState {
   final TableOfContentsResponse? tableOfContentsResponse;
   final int? currentPageNumber;
   final ContentsEntry? selectedEntry;
+  final Map<int, PageContentAnalysisResponse> pageContentCache;
 
   const PdfState({
     this.isLoading = false,
@@ -23,6 +26,7 @@ class PdfState {
     this.tableOfContentsResponse,
     this.currentPageNumber,
     this.selectedEntry,
+    this.pageContentCache = const {},
   });
 
   List<ContentsEntry> get contents => tableOfContentsResponse?.entries ?? [];
@@ -39,6 +43,8 @@ class PdfState {
     int? currentPageNumber,
     ContentsEntry? selectedEntry,
     bool clearError = false,
+    Map<int, PageContentAnalysisResponse>? pageContentCache,
+    bool clearPageCache = false,
   }) {
     return PdfState(
       isLoading: isLoading ?? this.isLoading,
@@ -49,6 +55,8 @@ class PdfState {
           tableOfContentsResponse ?? this.tableOfContentsResponse,
       currentPageNumber: currentPageNumber ?? this.currentPageNumber,
       selectedEntry: selectedEntry ?? this.selectedEntry,
+      pageContentCache:
+          clearPageCache ? {} : (pageContentCache ?? this.pageContentCache),
     );
   }
 }
@@ -78,6 +86,7 @@ class PdfNotifier extends StateNotifier<PdfState> {
           currentFileName: file.path.split('/').last,
           currentFileId: response.fileId,
           selectedEntry: null,
+          clearPageCache: true,
         );
         return true;
       } else {
@@ -101,8 +110,18 @@ class PdfNotifier extends StateNotifier<PdfState> {
     state = const PdfState();
   }
 
-  void setSelectedEntry(ContentsEntry? entry) {
+  Future<void> setSelectedEntry(ContentsEntry? entry) async {
     state = state.copyWith(selectedEntry: entry);
+    if (entry == null) {
+      return;
+    }
+
+    try {
+      await ensurePageContent(entry.pageNumber);
+      _prefetchAround(entry.pageNumber);
+    } catch (e) {
+      state = state.copyWith(errorMessage: e.toString());
+    }
   }
 
   // 에러 초기화
@@ -116,6 +135,136 @@ class PdfNotifier extends StateNotifier<PdfState> {
       await _apiService.cleanupFile(state.currentFileId!);
     }
     clearData();
+  }
+
+  Future<PageContentAnalysisResponse> ensurePageContent(int pageNumber) async {
+    final cached = state.pageContentCache[pageNumber];
+    if (cached != null) {
+      return cached;
+    }
+
+    final fileId = state.currentFileId;
+    if (fileId == null) {
+      throw Exception('파일 ID가 없습니다.');
+    }
+
+    final response = await _apiService.analyzePageDetailedContent(
+      pageNumber,
+      fileId,
+    );
+
+    _storePageContent(response);
+    return response;
+  }
+
+  Future<void> refreshPageContent(int pageNumber) async {
+    final fileId = state.currentFileId;
+    if (fileId == null) {
+      throw Exception('파일 ID가 없습니다.');
+    }
+
+    final response = await _apiService.analyzePageDetailedContent(
+      pageNumber,
+      fileId,
+    );
+    _storePageContent(response, replaceExisting: true);
+  }
+
+  Future<void> goToNextEntry() async {
+    final contents = state.contents;
+    if (contents.isEmpty) {
+      return;
+    }
+
+    final current = state.selectedEntry;
+    if (current == null) {
+      await setSelectedEntry(contents.first);
+      return;
+    }
+
+    final index = contents.indexWhere(
+      (entry) => entry.pageNumber == current.pageNumber,
+    );
+    if (index == -1 || index + 1 >= contents.length) {
+      return;
+    }
+
+    await setSelectedEntry(contents[index + 1]);
+  }
+
+  Future<void> goToPreviousEntry() async {
+    final contents = state.contents;
+    if (contents.isEmpty) {
+      return;
+    }
+
+    final current = state.selectedEntry;
+    if (current == null) {
+      await setSelectedEntry(contents.first);
+      return;
+    }
+
+    final index = contents.indexWhere(
+      (entry) => entry.pageNumber == current.pageNumber,
+    );
+    if (index <= 0) {
+      return;
+    }
+
+    await setSelectedEntry(contents[index - 1]);
+  }
+
+  void _storePageContent(
+    PageContentAnalysisResponse response, {
+    bool replaceExisting = false,
+  }) {
+    final cache = Map<int, PageContentAnalysisResponse>.from(
+      state.pageContentCache,
+    );
+
+    if (!replaceExisting && cache.containsKey(response.page)) {
+      return;
+    }
+
+    cache[response.page] = response;
+    state = state.copyWith(pageContentCache: cache);
+  }
+
+  void _prefetchAround(int pageNumber) {
+    unawaited(_prefetchPage(pageNumber - 1));
+    unawaited(_prefetchPage(pageNumber + 1));
+  }
+
+  Future<void> _prefetchPage(int pageNumber) async {
+    if (pageNumber <= 0) {
+      return;
+    }
+
+    if (state.pageContentCache.containsKey(pageNumber)) {
+      return;
+    }
+
+    final hasEntry = state.contents.any(
+      (entry) => entry.pageNumber == pageNumber,
+    );
+    if (!hasEntry) {
+      return;
+    }
+
+    final fileId = state.currentFileId;
+    if (fileId == null) {
+      return;
+    }
+
+    try {
+      final response = await _apiService.analyzePageDetailedContent(
+        pageNumber,
+        fileId,
+      );
+      _storePageContent(response);
+    } catch (_) {
+      // 사전 로드 실패는 무시
+    }
   }
 }
 
@@ -152,4 +301,10 @@ final selectedEntryProvider = Provider<ContentsEntry?>((ref) {
 
 final fileIdProvider = Provider<String?>((ref) {
   return ref.watch(pdfProvider).currentFileId;
+});
+
+final pageContentProvider = FutureProvider.autoDispose
+    .family<PageContentAnalysisResponse, int>((ref, pageNumber) async {
+  final notifier = ref.read(pdfProvider.notifier);
+  return notifier.ensurePageContent(pageNumber);
 });

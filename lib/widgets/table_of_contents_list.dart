@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -187,7 +189,7 @@ class _TableOfContentsListState extends ConsumerState<TableOfContentsList> {
   }
 
   void _openPageContent(ContentsEntry entry) {
-    ref.read(pdfProvider.notifier).setSelectedEntry(entry);
+    unawaited(ref.read(pdfProvider.notifier).setSelectedEntry(entry));
   }
 }
 

@@ -136,7 +136,7 @@ class UploadSection extends ConsumerWidget {
         final notifier = ref.read(pdfProvider.notifier);
         final success = await notifier.uploadPdf(file);
         if (success) {
-          notifier.setSelectedEntry(null);
+          await notifier.setSelectedEntry(null);
         }
       }
     } catch (e) {

@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -250,11 +253,19 @@ class _ContentPlaceholder extends StatelessWidget {
   }
 }
 
-class _ContentViewer extends ConsumerWidget {
+class _ContentViewer extends ConsumerStatefulWidget {
   const _ContentViewer();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_ContentViewer> createState() => _ContentViewerState();
+}
+
+class _ContentViewerState extends ConsumerState<_ContentViewer> {
+  static const Duration _scrollCooldown = Duration(milliseconds: 250);
+  DateTime? _lastScrollHandledAt;
+
+  @override
+  Widget build(BuildContext context) {
     final hasContents = ref.watch(hasContentsProvider);
     final isLoading = ref.watch(isLoadingProvider);
     final selectedEntry = ref.watch(selectedEntryProvider);
@@ -283,17 +294,56 @@ class _ContentViewer extends ConsumerWidget {
       );
     }
 
-    return Card(
-      elevation: 4,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: PageContentView(
-          key: ValueKey(selectedEntry.pageNumber),
-          pageNumber: selectedEntry.pageNumber,
-          title: selectedEntry.title,
-          onClose: () => ref.read(pdfProvider.notifier).setSelectedEntry(null),
+    return Listener(
+      onPointerSignal: (event) {
+        if (event is PointerScrollEvent) {
+          _handleScroll(event.scrollDelta.dy);
+        }
+      },
+      child: Card(
+        elevation: 4,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 200),
+            switchInCurve: Curves.easeOut,
+            switchOutCurve: Curves.easeIn,
+            transitionBuilder: (child, animation) => FadeTransition(
+              opacity: animation,
+              child: child,
+            ),
+            child: PageContentView(
+              key: ValueKey(selectedEntry.pageNumber),
+              pageNumber: selectedEntry.pageNumber,
+              title: selectedEntry.title,
+              onClose: () {
+                unawaited(
+                    ref.read(pdfProvider.notifier).setSelectedEntry(null));
+              },
+            ),
+          ),
         ),
       ),
     );
+  }
+
+  void _handleScroll(double deltaY) {
+    if (deltaY == 0) {
+      return;
+    }
+
+    final now = DateTime.now();
+    if (_lastScrollHandledAt != null &&
+        now.difference(_lastScrollHandledAt!) < _scrollCooldown) {
+      return;
+    }
+    _lastScrollHandledAt = now;
+
+    final notifier = ref.read(pdfProvider.notifier);
+    if (deltaY > 0) {
+      unawaited(notifier.goToNextEntry());
+    } else {
+      unawaited(notifier.goToPreviousEntry());
+    }
   }
 }
