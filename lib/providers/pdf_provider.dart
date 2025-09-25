@@ -310,3 +310,9 @@ final pageContentProvider = FutureProvider.autoDispose
   final notifier = ref.read(pdfProvider.notifier);
   return notifier.ensurePageContent(pageNumber);
 });
+
+final pageCacheKeysProvider = Provider<List<int>>((ref) {
+  final cache = ref.watch(pdfProvider).pageContentCache;
+  final keys = cache.keys.toList()..sort();
+  return keys;
+});

@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:pdf_contents_extractor/models/page_content.dart';
 import 'package:pdf_contents_extractor/widgets/positioned_content_renderer.dart';
 
-class PositionedPageViewer extends StatelessWidget {
+class PositionedPageViewer extends StatefulWidget {
   const PositionedPageViewer({
     super.key,
     required this.contentItems,
@@ -13,44 +13,78 @@ class PositionedPageViewer extends StatelessWidget {
   final List<PageContentItem> contentItems;
   final Size? pageSize;
 
-  static const double _scale = 2.0;
+  @override
+  State<PositionedPageViewer> createState() => _PositionedPageViewerState();
+}
+
+class _PositionedPageViewerState extends State<PositionedPageViewer> {
+  static const double _minScale = 0.5;
+  static const double _maxScale = 3.0;
+  static const double _scaleStep = 0.1;
+
+  double _scaleFactor = 2.0;
 
   @override
   Widget build(BuildContext context) {
-    final computedSize = pageSize ?? _inferPageSize(contentItems);
-    final pageJson = _toPageJson(contentItems, computedSize);
-    final double effectiveMaxWidth = computedSize.width * _scale;
+    final computedSize = widget.pageSize ?? _inferPageSize(widget.contentItems);
+    final pageJson = _toPageJson(widget.contentItems, computedSize);
+    final double effectiveMaxWidth = computedSize.width * _scaleFactor;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Align(
-          alignment: Alignment.centerRight,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-              color: Colors.grey.shade200,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: const Text(
-              'Scale 2.0',
-              style: TextStyle(fontWeight: FontWeight.w600),
-            ),
-          ),
-        ),
+        _buildScaleControls(),
         const SizedBox(height: 8),
         Expanded(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.only(bottom: 24),
-            child: Center(
-              child: PositionedContentRenderer(
-                pageJson: pageJson,
-                maxWidth: effectiveMaxWidth,
+          child: Center(
+            child: ClipRect(
+              child: SizedBox(
+                width: effectiveMaxWidth,
+                child: PositionedContentRenderer(
+                  pageJson: pageJson,
+                  maxWidth: effectiveMaxWidth,
+                ),
               ),
             ),
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildScaleControls() {
+    return Material(
+      elevation: 1,
+      color: Colors.grey.shade100,
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Row(
+          children: [
+            const Icon(Icons.zoom_out_map, size: 18),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Slider(
+                min: _minScale,
+                max: _maxScale,
+                divisions: ((_maxScale - _minScale) / _scaleStep).round(),
+                label: _scaleFactor.toStringAsFixed(2),
+                value: _scaleFactor,
+                onChanged: (value) {
+                  setState(() {
+                    _scaleFactor = double.parse(value.toStringAsFixed(2));
+                  });
+                },
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '${_scaleFactor.toStringAsFixed(2)}x',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ],
+        ),
+      ),
     );
   }
 

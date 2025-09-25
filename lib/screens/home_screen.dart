@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -258,10 +259,34 @@ class _ContentViewer extends ConsumerStatefulWidget {
 }
 
 class _ContentViewerState extends ConsumerState<_ContentViewer> {
-  PageController? _pageController;
-  bool _listenerAttached = false;
+  ScrollController? _scrollController;
+  ProviderSubscription<int?>? _pageSubscription;
+  bool _shouldJumpToPending = false;
+  double _viewportExtent = 0;
+  int _totalPages = 1;
   int _currentPageIndex = 0;
-  bool _isInternalJump = false;
+  int? _lastNotifiedPage;
+  int? _pendingJumpPage;
+  DateTime? _lastScrollHandledAt;
+
+  static const Duration _scrollCooldown = Duration(milliseconds: 200);
+
+  @override
+  void initState() {
+    super.initState();
+    _pageSubscription =
+        ref.listenManual<int?>(currentPageNumberProvider, (previous, next) {
+      if (next == null) {
+        return;
+      }
+      if (_lastNotifiedPage != null && next == _lastNotifiedPage) {
+        return;
+      }
+      _pendingJumpPage = next;
+      _shouldJumpToPending = true;
+      _scheduleJump();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -286,101 +311,172 @@ class _ContentViewerState extends ConsumerState<_ContentViewer> {
       );
     }
 
-    if (currentPage == null && selectedEntry == null) {
-      return const _ContentPlaceholder(
-        icon: Icons.menu_book_outlined,
-        title: '목차에서 항목을 선택하세요',
-        description: '왼쪽 목록에서 페이지를 선택하면 이 영역에 내용이 표시됩니다.',
-      );
-    }
-
     final targetPageNumber = currentPage ?? selectedEntry?.pageNumber;
-    _ensurePageControllerInitialized(targetPageNumber);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final viewportExtent = constraints.maxHeight;
+        if (viewportExtent <= 0) {
+          return const SizedBox.shrink();
+        }
 
-    final controller = _pageController;
-    if (controller == null) {
-      return const _ContentPlaceholder(
-        icon: Icons.menu_book_outlined,
-        title: '목차에서 항목을 선택하세요',
-        description: '왼쪽 목록에서 페이지를 선택하면 이 영역에 내용이 표시됩니다.',
-      );
-    }
+        _viewportExtent = viewportExtent;
+        _ensureScrollSetup(targetPageNumber);
 
-    return Card(
-      elevation: 4,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: PageView.builder(
+        final totalPages = _resolveTotalPages(ref, targetPageNumber);
+        _totalPages = totalPages;
+        _pendingJumpPage ??= targetPageNumber;
+
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          _maybeJumpToPending();
+        });
+
+        final controller = _scrollController!;
+        final itemExtent = _viewportExtent;
+
+        return Scrollbar(
           controller: controller,
-          scrollDirection: Axis.vertical,
-          onPageChanged: _handlePageChanged,
-          itemBuilder: (context, index) {
-            final pageNumber = index + 1;
-            return PageContentView(
-              key: ValueKey('page-$pageNumber'),
-              pageNumber: pageNumber,
-            );
-          },
-        ),
-      ),
+          thumbVisibility: true,
+          child: ListView.builder(
+            controller: controller,
+            itemCount: totalPages,
+            itemExtent: itemExtent,
+            itemBuilder: (context, index) {
+              final pageNumber = index + 1;
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Card(
+                  elevation: 4,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: SizedBox.expand(
+                      child: PageContentView(
+                        key: ValueKey('page-$pageNumber'),
+                        pageNumber: pageNumber,
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        );
+      },
     );
   }
 
-  void _ensurePageControllerInitialized(int? pageNumber) {
-    if (_listenerAttached || pageNumber == null) {
+  void _ensureScrollSetup(int? targetPageNumber) {
+    if (_scrollController == null) {
+      _scrollController = ScrollController();
+      _scrollController!.addListener(_handleScroll);
+    }
+
+    if (targetPageNumber != null) {
+      _pendingJumpPage = targetPageNumber;
+      _shouldJumpToPending = true;
+      _scheduleJump();
+    }
+  }
+
+  void _handleScroll() {
+    if (_viewportExtent <= 0 ||
+        _scrollController == null) {
       return;
     }
 
-    final clamped = pageNumber.clamp(1, 1 << 31);
-    final initialPageNumber = (clamped as num).toInt();
-    _currentPageIndex = initialPageNumber - 1;
-    _pageController = PageController(initialPage: _currentPageIndex);
+    final now = DateTime.now();
+    if (_lastScrollHandledAt != null &&
+        now.difference(_lastScrollHandledAt!) < _scrollCooldown) {
+      return;
+    }
+    _lastScrollHandledAt = now;
 
-    ref.listen<int?>(currentPageNumberProvider, (previous, next) {
-      if (next == null) {
-        return;
-      }
-      final targetIndex = next - 1;
-      if (targetIndex == _currentPageIndex) {
-        return;
-      }
-      if (_isInternalJump) {
-        return;
-      }
-      final controller = _pageController;
-      if (controller == null) {
-        return;
-      }
+    final offset = _scrollController!.offset;
+    final double ratio = offset / _viewportExtent;
+    int index = ratio.floor();
+    if (ratio - index > 0.8 && index + 1 < _totalPages) {
+      index += 1;
+    }
+    if (index < 0) {
+      index = 0;
+    } else if (index >= _totalPages) {
+      index = _totalPages - 1;
+    }
 
-      _isInternalJump = true;
-      controller
-          .animateToPage(
-        targetIndex,
-        duration: const Duration(milliseconds: 250),
-        curve: Curves.easeOut,
-      )
-          .whenComplete(() {
-        _currentPageIndex = targetIndex;
-        _isInternalJump = false;
-      });
-    });
+    if (index == _currentPageIndex) {
+      return;
+    }
 
-    _listenerAttached = true;
-  }
-
-  void _handlePageChanged(int index) {
     _currentPageIndex = index;
     final pageNumber = index + 1;
-    _isInternalJump = true;
-    ref
-        .read(pdfProvider.notifier)
-        .setCurrentPage(pageNumber)
-        .whenComplete(() => _isInternalJump = false);
+    if (_lastNotifiedPage == pageNumber) {
+      return;
+    }
+    _lastNotifiedPage = pageNumber;
+    unawaited(ref.read(pdfProvider.notifier).setCurrentPage(pageNumber));
+  }
+
+  void _scheduleJump() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _maybeJumpToPending();
+    });
+  }
+
+  void _maybeJumpToPending() {
+    final page = _pendingJumpPage;
+    if (page == null || _viewportExtent <= 0 || _scrollController == null) {
+      return;
+    }
+
+    if (!_scrollController!.hasClients) {
+      _scheduleJump();
+      return;
+    }
+
+    int clampedPage = page;
+    if (clampedPage < 1) {
+      clampedPage = 1;
+    } else if (clampedPage > _totalPages) {
+      clampedPage = _totalPages;
+    }
+
+    final targetIndex = clampedPage - 1;
+    _currentPageIndex = targetIndex;
+    if (_shouldJumpToPending && _scrollController!.hasClients) {
+      final targetOffset = targetIndex * _viewportExtent;
+      final controller = _scrollController!;
+      final maxOffset = controller.position.maxScrollExtent;
+      final double clampedOffset =
+          targetOffset.clamp(0.0, maxOffset).toDouble();
+      controller.jumpTo(clampedOffset);
+    }
+    _shouldJumpToPending = false;
+    _pendingJumpPage = null;
+  }
+
+  int _resolveTotalPages(WidgetRef ref, int? targetPageNumber) {
+    final contents = ref.watch(contentsProvider);
+    final cacheKeys = ref.watch(pageCacheKeysProvider);
+    final maxTocPage = contents.isEmpty
+        ? 0
+        : contents
+            .map((entry) => entry.pageNumber)
+            .reduce((a, b) => a > b ? a : b);
+    final maxCachedPage = cacheKeys.isEmpty ? 0 : cacheKeys.last;
+    final currentTarget = targetPageNumber ?? 1;
+
+    final maxPage = [maxTocPage, maxCachedPage, currentTarget]
+        .reduce((a, b) => a > b ? a : b);
+    final minimum = currentTarget + 2;
+    final candidates = [maxPage, minimum, 1];
+    return candidates.reduce((a, b) => a > b ? a : b);
   }
 
   @override
   void dispose() {
-    _pageController?.dispose();
+    _pageSubscription?.close();
+    _scrollController?.dispose();
     super.dispose();
   }
 }

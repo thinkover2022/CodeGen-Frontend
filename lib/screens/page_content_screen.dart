@@ -18,8 +18,10 @@ class PageContentScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: Colors.white,
       body: SafeArea(
-        child: PageContentView(
-          pageNumber: pageNumber,
+        child: AbsorbPointer(
+          child: PageContentView(
+            pageNumber: pageNumber,
+          ),
         ),
       ),
     );
@@ -47,81 +49,10 @@ class _PageContentViewState extends ConsumerState<PageContentView> {
 
     return Padding(
       padding: const EdgeInsets.all(12.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _buildHeader(
-            context,
-            isLoading: pageContentAsync.isLoading,
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: pageContentAsync.when(
-              loading: _buildLoadingView,
-              error: (error, _) => _buildErrorView(error.toString()),
-              data: (data) => _buildContentView(data),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHeader(
-    BuildContext context, {
-    required bool isLoading,
-  }) {
-    final theme = Theme.of(context);
-    final entries = ref.watch(contentsProvider);
-
-    String title = '페이지 ${widget.pageNumber}';
-    for (final entry in entries) {
-      if (entry.pageNumber == widget.pageNumber) {
-        title = entry.title;
-        break;
-      }
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.blueGrey.shade50,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  '페이지 ${widget.pageNumber}',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: Colors.grey.shade700,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            tooltip: '새로고침',
-            icon: _isRefreshing
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.refresh),
-            onPressed: isLoading || _isRefreshing ? null : _handleRefresh,
-          ),
-        ],
+      child: pageContentAsync.when(
+        loading: _buildLoadingView,
+        error: (error, _) => _buildErrorView(error.toString()),
+        data: (data) => _buildContentView(data),
       ),
     );
   }
